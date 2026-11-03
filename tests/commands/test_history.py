@@ -114,3 +114,49 @@ def test_history_restore_missing_returns_1(
     code = cli_main(["history", "--restore", "nope"])
     assert code == 1
     assert "没有可恢复" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    ("bounds", "page", "expected"),
+    [
+        (["--since", "2026-08-01", "--until", "2026-08-31"], 1, ["match-0", "match-1"]),
+        (["--since", "2026-08-01", "--until", "2026-08-31"], 2, ["match-2", "match-3"]),
+        (["--since", "2026-08-01", "--until", "2026-08-31"], 3, ["match-4"]),
+        (["--since", "2026-08-01", "--until", "2026-08-31"], 4, []),
+        (["--until", "2026-08-31"], 3, ["match-4", "older"]),
+        (["--since", "2026-09-01"], 53, ["newer-104"]),
+        (["--until", "2026-06-30"], 1, []),
+    ],
+)
+def test_history_date_filter_before_pagination(
+    cli_main: Any,
+    fake_client: FakeKominClient,
+    capsys: pytest.CaptureFixture[str],
+    bounds: list[str],
+    page: int,
+    expected: list[str],
+) -> None:
+    """Pages belong to the date-filtered results, including across daemon batches."""
+    fake_client.history.entries = [
+        make_entry(question=f"newer-{index}", created_at="2026-09-01T00:00:00+00:00")
+        for index in range(105)
+    ] + [
+        make_entry(question="match-0", created_at="2026-08-31T23:59:59.999999+00:00"),
+        make_entry(question="match-1", created_at="2026-08-20T12:00:00+00:00"),
+        make_entry(question="match-2", created_at="2026-08-15T12:00:00+00:00"),
+        make_entry(question="match-3", created_at="2026-08-10T12:00:00+00:00"),
+        make_entry(question="match-4", created_at="2026-08-01T00:00:00+00:00"),
+        make_entry(question="older", created_at="2026-07-31T23:59:59+00:00"),
+    ]
+
+    code = cli_main([
+        "history", *bounds, "--filter", "search", "--page", str(page), "--page-size", "2",
+    ])
+
+    assert code == 0
+    captured = capsys.readouterr()
+    questions = [line.split()[-1] for line in captured.out.splitlines()[2:]]
+    assert questions == expected
+    if not expected:
+        assert "没有历史记录" in captured.err
+    assert all(call[0] == "search" for call in fake_client.history.history_calls)

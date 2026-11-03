@@ -21,6 +21,7 @@ from komin_terminal.rendering.renderers import Renderers
 
 _DATE_HINT: str = "（日期格式：YYYY-MM-DD）"
 _CONFIRM_PROMPT: str = "确认清除全部历史？[y/N] "
+_HISTORY_BATCH_SIZE: int = 100
 
 
 def _parse_date_bound(value: str | None) -> datetime | None:
@@ -98,7 +99,7 @@ def run_history(
 
 
 def _fetch_filtered(args: argparse.Namespace, client: KominClient) -> list[dict[str, Any]]:
-    """Fetch one page of history and apply client-side date filtering.
+    """Fetch one page of history after applying client-side date filtering.
 
     Args:
         args: Parsed arguments.
@@ -115,17 +116,32 @@ def _fetch_filtered(args: argparse.Namespace, client: KominClient) -> list[dict[
     if args.page < 1 or args.page_size < 1:
         raise KominError("--page 与 --page-size 必须为正整数")
     offset = (args.page - 1) * args.page_size
-    entries = client.history.get_history(args.filter_kw or "", offset, args.page_size)
+    if since is None and until is None:
+        return list(client.history.get_history(args.filter_kw or "", offset, args.page_size))
+
     filtered: list[dict[str, Any]] = []
     until_exclusive = until + timedelta(days=1) if until is not None else None
-    for entry in entries:
-        created = _entry_time(entry)
-        if since is not None and created < since:
-            continue
-        if until_exclusive is not None and created >= until_exclusive:
-            continue
-        filtered.append(entry)
-    return filtered
+    # The daemon has no date bounds, so its offsets cannot be used as page offsets.
+    source_offset = 0
+    matched = 0
+    while True:
+        entries = client.history.get_history(
+            args.filter_kw or "", source_offset, _HISTORY_BATCH_SIZE
+        )
+        for entry in entries:
+            created = _entry_time(entry)
+            if since is not None and created < since:
+                continue
+            if until_exclusive is not None and created >= until_exclusive:
+                continue
+            if matched >= offset:
+                filtered.append(entry)
+                if len(filtered) == args.page_size:
+                    return filtered
+            matched += 1
+        if len(entries) < _HISTORY_BATCH_SIZE:
+            return filtered
+        source_offset += len(entries)
 
 
 def _render_history_table(entries: list[dict[str, Any]]) -> str:
