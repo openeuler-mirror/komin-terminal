@@ -55,3 +55,16 @@ def test_ansi_cursor_control_sequences_stripped() -> None:
     """Cursor positioning sequences do not leak into cleaned text."""
     raw = "\x1b[2J\x1b[Hhello\x1b[K"
     assert TerminalParser().parse(raw) == "hello"
+
+
+@pytest.mark.parametrize("mode", ["25", "2004", "25;2004"])
+def test_private_modes_preserve_visible_text(mode: str) -> None:
+    """Cursor visibility and bracketed paste toggles carry no text."""
+    raw = f"\x1b[?{mode}hhello\x1b[?{mode}l\r\nworld"
+    assert TerminalParser().parse(raw) == "hello\nworld"
+
+
+def test_private_mode_restore_does_not_move_cursor() -> None:
+    """Private mode save/restore must not be treated as cursor movement."""
+    raw = "abc\x1b[?25s\x1b[?25r\x1b[1DX"
+    assert TerminalParser().parse(raw) == "abX"

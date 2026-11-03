@@ -184,7 +184,12 @@ class TerminalParser:
         """
         final = sequence[-1]
         params = sequence[2:-1]
-        parts = [int(p) for p in params.split(";") if p.strip().lstrip("?").isdigit()]
+        # Only the plain cursor commands below use numeric parameters here.
+        # Private modes (e.g. ?25l or ?2004h) and intermediate-byte variants
+        # must be ignored before attempting integer conversion.
+        if final not in "ABCDHf" or any(c not in "0123456789;" for c in params):
+            return
+        parts = [int(p) for p in params.split(";") if p.isdigit()]
         if final == "A":
             screen.move(-(parts[0] if parts else 1), 0)
         elif final == "B":
