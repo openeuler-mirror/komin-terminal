@@ -53,7 +53,7 @@ class HttpSession:
         if tls is not None:
             verify = self._build_tls_context(tls)
 
-        mounts = self._build_proxy_mounts()
+        mounts = self._build_proxy_mounts(verify)
         if mounts is not None:
             return httpx.Client(
                 base_url=self._backend.url,
@@ -69,8 +69,13 @@ class HttpSession:
             verify=verify,
         )
 
-    def _build_proxy_mounts(self) -> dict[str, httpx.HTTPTransport] | None:
+    def _build_proxy_mounts(
+        self, verify: bool | ssl.SSLContext
+    ) -> dict[str, httpx.HTTPTransport] | None:
         """Build per-scheme proxy transports from the backend proxy settings.
+
+        Args:
+            verify: Backend TLS context shared with the direct transport.
 
         Returns:
             A mapping of scheme prefix to transport, or ``None`` when no
@@ -81,9 +86,9 @@ class HttpSession:
             return None
         mounts: dict[str, httpx.HTTPTransport] = {}
         if proxy.http is not None:
-            mounts["http://"] = httpx.HTTPTransport(proxy=proxy.http)
+            mounts["http://"] = httpx.HTTPTransport(proxy=proxy.http, verify=verify)
         if proxy.https is not None:
-            mounts["https://"] = httpx.HTTPTransport(proxy=proxy.https)
+            mounts["https://"] = httpx.HTTPTransport(proxy=proxy.https, verify=verify)
         return mounts
 
     @staticmethod
