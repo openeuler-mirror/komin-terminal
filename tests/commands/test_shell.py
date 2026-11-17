@@ -85,7 +85,7 @@ def test_show_last_renders_cleaned_recording(
 ) -> None:
     """``--show-last`` paginates the ANSI-cleaned newest recording."""
     recording = xdg_env / "recording.log"
-    recording.write_text("\x1b[31mred\x1b[0m line", encoding="utf-8")
+    recording.write_text("\x1b[?25l\x1b[31mred\x1b[0m line\x1b[?25h", encoding="utf-8")
     monkeypatch.setattr(shell_module, "get_last_recording", lambda: recording)
     paged: list[str] = []
     monkeypatch.setattr(shell_module, "paginate", paged.append)

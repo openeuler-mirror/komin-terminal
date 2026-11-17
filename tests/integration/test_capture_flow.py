@@ -44,7 +44,10 @@ def test_with_output_flow_feeds_cleaned_recording(
     records_dir = Environment().get_user_cache_dir() / "recordings"
     records_dir.mkdir(parents=True, exist_ok=True)
     recording = records_dir / "terminal-20260821-090000-000001.log"
-    recording.write_text("磁盘使用 du -sh\n\x1b[32m健康\x1b[0m 检查通过", encoding="utf-8")
+    recording.write_text(
+        "\x1b[?2004h磁盘使用 du -sh\n\x1b[32m健康\x1b[0m 检查通过\x1b[?2004l",
+        encoding="utf-8",
+    )
 
     code = cli_main(["分析这些输出", "--with-output"])
     assert code == 0
@@ -54,6 +57,7 @@ def test_with_output_flow_feeds_cleaned_recording(
     assert "磁盘使用 du -sh" in question
     assert "健康 检查通过" in question
     assert "\x1b[32m" not in question
+    assert "\x1b[" not in question
 
 
 def test_with_output_flow_without_recording_warns(
