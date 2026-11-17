@@ -84,6 +84,29 @@ def test_filter_keyword_case_insensitive(db_manager: DatabaseManager, user_a: uu
     assert repo.filter(keyword="no-match") == []
 
 
+@pytest.mark.parametrize("field", ["question", "response"])
+@pytest.mark.parametrize(
+    ("keyword", "matching", "nonmatching"),
+    [
+        ("100%", "usage is 100% full", "usage is 1000 full"),
+        ("disk_used", "DISK_USED bytes", "diskXused bytes"),
+        ("/var", "inspect /var/log", "inspect var/log"),
+        ("/%_", "literal /%_ token", "literal /ab token"),
+    ],
+)
+def test_filter_keyword_is_literal_substring(
+    db_manager: DatabaseManager, user_a: uuid.UUID,
+    field: str, keyword: str, matching: str, nonmatching: str,
+) -> None:
+    """SQL pattern metacharacters in a keyword must be matched literally."""
+    history = HistoryRepository(db_manager, user_a).add()
+    repo = InteractionRepository(db_manager, user_a)
+    match = repo.add(history_id=history.id, **{field: matching})
+    repo.add(history_id=history.id, **{field: nonmatching})
+
+    assert [record.id for record in repo.filter(keyword=keyword)] == [match.id]
+
+
 def test_filter_since_until_boundaries(db_manager: DatabaseManager, user_a: uuid.UUID) -> None:
     """since/until are inclusive boundaries on created_at (UTC)."""
     history = HistoryRepository(db_manager, user_a).add()

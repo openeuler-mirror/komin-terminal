@@ -87,11 +87,12 @@ class InteractionRepository(BaseRepository[InteractionModel]):
         """
         stmt: Select[tuple[InteractionModel]] = self._base_query()
         if keyword:
-            pattern = f"%{keyword}%"
+            escaped = keyword.replace("/", "//").replace("%", "/%").replace("_", "/_")
+            pattern = f"%{escaped}%"
             stmt = stmt.where(
                 or_(
-                    InteractionModel.question.ilike(pattern),
-                    InteractionModel.response.ilike(pattern),
+                    InteractionModel.question.ilike(pattern, escape="/"),
+                    InteractionModel.response.ilike(pattern, escape="/"),
                 )
             )
         if since is not None:
