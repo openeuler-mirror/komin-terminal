@@ -158,3 +158,26 @@ def test_api_key_only_in_authorization_header() -> None:
     for name, value in request.headers.items():
         if name.lower() != "authorization":
             assert "sk-test-key" not in value, f"api key leaked in header {name}"
+
+
+@pytest.mark.parametrize(
+    "proxy",
+    [
+        ProxyConfig(http="http://proxy:8080"),
+        ProxyConfig(https="http://proxy:8080"),
+        ProxyConfig(http="http://proxy:8080", https="http://proxy:8443"),
+    ],
+)
+def test_proxy_transports_use_backend_tls_context(
+    monkeypatch: pytest.MonkeyPatch, proxy: ProxyConfig
+) -> None:
+    # The configured context carries both the custom CA and any client chain.
+    context = ssl.create_default_context()
+    session = HttpSession(_backend(proxy=proxy, tls=TlsConfig()))
+    monkeypatch.setattr(session, "_build_tls_context", lambda tls: context)
+
+    with session.create_client() as client:
+        assert client._transport._pool._ssl_context is context
+        for transport in _mounted(client).values():
+            assert transport._pool._ssl_context is context
+            assert transport._pool._ssl_context.verify_mode == ssl.CERT_REQUIRED
