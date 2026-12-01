@@ -1,0 +1,40 @@
+# Python 字节码与构建产物
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.eggs/
+*.egg-info/
+build/
+dist/
+pip-wheel-metadata/
+
+# 虚拟环境
+.venv/
+venv/
+env/
+.env
+
+# 测试与工具缓存
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
+
+# RPM 构建产物
+rpmbuild/
+*.rpm
+
+# 日志与临时文件
+*.log
+*.tmp
+*.swp
+*~
+
+# 编辑器与操作系统文件
+.idea/
+.vscode/
+.DS_Store
