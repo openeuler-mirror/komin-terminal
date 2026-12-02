@@ -1,15 +1,14 @@
-%global srcname komin-terminal
 # Normalized D-Bus vendor segment: %{_vendor} lowercased (openEuler -> openeuler).
 # Must stay in sync with scripts/prepare_release.py normalization.
 %global komin_vendor %(echo "%{_vendor}" | tr "[:upper:]" "[:lower:]")
 
-Name:           %{srcname}
+Name:           komin-terminal
 Version:        1.0.0
-Release:        1%{?dist}
+Release:        2
 Summary:        AI-driven command line assistant for Linux system administration
 License:        Apache-2.0
-URL:            https://atomgit.com/openeuler/%{srcname}
-Source0:        %{srcname}-%{version}.tar.gz
+URL:            https://atomgit.com/openeuler/%{name}
+Source0:        %{name}-%{version}.tar.gz
 
 BuildArch:      noarch
 BuildRequires:  python3 >= 3.11
@@ -29,7 +28,7 @@ BuildRequires:  python3-markdown
 
 Requires:       python3 >= 3.11
 Requires:       python3-dasbus
-# openEuler/Fedora ship PyGObject as python3-gobject (not python3-pygobject)
+# openEuler ship PyGObject as python3-gobject (not python3-pygobject)
 Requires:       python3-gobject
 Requires:       python3-httpx
 Requires:       python3-sqlalchemy >= 1.4.45
@@ -45,7 +44,7 @@ for streaming AI responses, session management, and terminal output capture.
 %package data
 Summary:        Deployment files for komin-terminal
 BuildArch:      noarch
-Requires:       %{srcname} = %{version}-%{release}
+Requires:       %{name} = %{version}-%{release}
 
 %description data
 Systemd service units, D-Bus policy and activation files, and example
@@ -56,14 +55,14 @@ source tree; RPM packaging of compiled policy is future work.)
 %package help
 Summary:        Documentation for komin-terminal
 BuildArch:      noarch
-Requires:       %{srcname} = %{version}-%{release}
+Requires:       %{name} = %{version}-%{release}
 
 %description help
 Man pages for komin-terminal.
 
 # ── Prep ────────────────────────────────────────────────────────────────
 %prep
-%autosetup -n %{srcname}-%{version}
+%autosetup -n %{name}-%{version}
 
 # ── Build ───────────────────────────────────────────────────────────────
 %build
