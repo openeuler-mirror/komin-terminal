@@ -137,7 +137,7 @@ class ChatInterface:
         answer_id = str(uuid.uuid4())
         thread = threading.Thread(
             target=self._run_stream,
-            args=(answer_id, question, chat, model, list(attachments), user_id),
+            args=(answer_id, question, chat, model, list(attachments), user_id, uid),
             name=f"komin-stream-{answer_id}",
             daemon=True,
         )
@@ -285,6 +285,7 @@ class ChatInterface:
         model: str,
         attachments: list[str],
         user_id: uuid.UUID,
+        caller_uid: int,
     ) -> None:
         """Execute the streamed question on a background thread.
 
@@ -295,10 +296,12 @@ class ChatInterface:
             model: Model to query.
             attachments: Attachment paths.
             user_id: Owning user.
+            caller_uid: Real Unix UID of the caller, used to confine
+                attachment reads to files the caller owns.
         """
         try:
             executor = self._executor_factory()
-            attachment_texts = self._read_attachments(attachments)
+            attachment_texts = self._read_attachments(attachments, caller_uid)
             summary = self._summarize_history(executor, chat, model, user_id)
             context = self._compose_context(summary, attachment_texts)
             query = ChatQuery(
@@ -325,16 +328,21 @@ class ChatInterface:
             with self._lock:
                 self._threads.pop(answer_id, None)
 
-    def _read_attachments(self, attachments: list[str]) -> list[str]:
+    def _read_attachments(self, attachments: list[str], caller_uid: int) -> list[str]:
         """Read attachment files on the daemon side.
 
         Args:
             attachments: Paths transmitted by the client.
+            caller_uid: Real Unix UID of the caller. The daemon runs as
+                root, so an attachment is only read when the caller owns
+                the file; otherwise any local user could attach a
+                root-only file and have it sent to the backend.
 
         Returns:
             The file contents decoded as UTF-8 (replacement on errors).
 
         Raises:
+            AccessDeniedError: When an attachment is not owned by the caller.
             KominError: When a path is missing, not a regular file or larger
                 than 1 MiB.
         """
@@ -343,7 +351,12 @@ class ChatInterface:
             path = Path(raw)
             if not path.is_file():
                 raise KominError(f"attachment is not an existing regular file: {raw}")
-            if path.stat().st_size > MAX_ATTACHMENT_BYTES:
+            attached = path.stat()
+            if attached.st_uid != caller_uid:
+                raise AccessDeniedError(
+                    f"attachment is not owned by the caller: {raw}"
+                )
+            if attached.st_size > MAX_ATTACHMENT_BYTES:
                 raise KominError(f"attachment exceeds the 1 MiB limit: {raw}")
             texts.append(path.read_text(encoding="utf-8", errors="replace"))
         return texts
