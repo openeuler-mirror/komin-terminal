@@ -25,13 +25,15 @@ _HISTORY_BATCH_SIZE: int = 100
 
 
 def _parse_date_bound(value: str | None) -> datetime | None:
-    """Parse a ``YYYY-MM-DD`` bound as a naive-day UTC datetime.
+    """Parse a ``YYYY-MM-DD`` bound as the local calendar day, in UTC.
 
     Args:
         value: The raw ``--since``/``--until`` value.
 
     Returns:
-        The timezone-aware bound, or ``None`` when absent.
+        The timezone-aware bound expressed in UTC, or ``None`` when absent.
+        The day is the user's local day, matching the local timestamps the
+        history table displays.
 
     Raises:
         KominError: When the value cannot be parsed.
@@ -39,9 +41,10 @@ def _parse_date_bound(value: str | None) -> datetime | None:
     if not value:
         return None
     try:
-        return datetime.strptime(value, "%Y-%m-%d").replace(tzinfo=UTC)
+        parsed = datetime.strptime(value, "%Y-%m-%d")
     except ValueError as exc:
         raise KominError(f"无效日期 {value!r}{_DATE_HINT}") from exc
+    return parsed.astimezone(UTC)
 
 
 def _entry_time(entry: dict[str, Any]) -> datetime:

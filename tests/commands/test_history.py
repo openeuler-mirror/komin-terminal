@@ -2,10 +2,25 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from typing import Any
 
 import pytest
 from tests.commands.conftest import FakeKominClient, make_entry
+
+
+def _local_wall(day: str, *, hour: int = 0, minute: int = 0, second: int = 0,
+                microsecond: int = 0) -> str:
+    """Return ``day`` at a local wall-clock time, expressed in UTC ISO form.
+
+    The ``--since``/``--until`` bounds are calendar days in the user's local
+    timezone (the table shows local timestamps), so fixtures are built in
+    local wall-clock time to stay independent of the host timezone.
+    """
+    naive = datetime.strptime(day, "%Y-%m-%d").replace(
+        hour=hour, minute=minute, second=second, microsecond=microsecond
+    )
+    return naive.astimezone(UTC).isoformat()
 
 
 def test_history_table_truncates_question_and_shortens_id(
@@ -48,6 +63,28 @@ def test_history_since_until_filters_locally(
     assert "在区间内" in out
     assert "太早" not in out
     assert "太晚" not in out
+
+
+def test_history_date_bound_is_the_local_day() -> None:
+    """--since/--until name local calendar days, matching displayed times."""
+    from komin_terminal.commands.history import _parse_date_bound
+
+    local_midnight = datetime.strptime("2026-12-10", "%Y-%m-%d").astimezone(UTC)
+    assert _parse_date_bound("2026-12-10") == local_midnight
+
+
+def test_history_since_includes_rows_displayed_on_that_day(
+    cli_main: Any, fake_client: FakeKominClient, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A row the table shows on the bound day is not filtered out by --since."""
+    fake_client.history.entries = [
+        make_entry(question="day-start", created_at=_local_wall("2026-12-10", hour=3)),
+    ]
+    code = cli_main(["history", "--since", "2026-12-10"])
+    assert code == 0
+    out = capsys.readouterr().out
+    assert "2026-12-10 03:00" in out
+    assert "day-start" in out
 
 
 def test_history_invalid_date_returns_1(
@@ -138,15 +175,19 @@ def test_history_date_filter_before_pagination(
 ) -> None:
     """Pages belong to the date-filtered results, including across daemon batches."""
     fake_client.history.entries = [
-        make_entry(question=f"newer-{index}", created_at="2026-09-01T00:00:00+00:00")
+        make_entry(question=f"newer-{index}",
+                   created_at=_local_wall("2026-09-01"))
         for index in range(105)
     ] + [
-        make_entry(question="match-0", created_at="2026-08-31T23:59:59.999999+00:00"),
-        make_entry(question="match-1", created_at="2026-08-20T12:00:00+00:00"),
-        make_entry(question="match-2", created_at="2026-08-15T12:00:00+00:00"),
-        make_entry(question="match-3", created_at="2026-08-10T12:00:00+00:00"),
-        make_entry(question="match-4", created_at="2026-08-01T00:00:00+00:00"),
-        make_entry(question="older", created_at="2026-07-31T23:59:59+00:00"),
+        make_entry(question="match-0",
+                   created_at=_local_wall("2026-08-31", hour=23, minute=59,
+                                          second=59, microsecond=999999)),
+        make_entry(question="match-1", created_at=_local_wall("2026-08-20", hour=12)),
+        make_entry(question="match-2", created_at=_local_wall("2026-08-15", hour=12)),
+        make_entry(question="match-3", created_at=_local_wall("2026-08-10", hour=12)),
+        make_entry(question="match-4", created_at=_local_wall("2026-08-01")),
+        make_entry(question="older",
+                   created_at=_local_wall("2026-07-31", hour=23, minute=59, second=59)),
     ]
 
     code = cli_main([
