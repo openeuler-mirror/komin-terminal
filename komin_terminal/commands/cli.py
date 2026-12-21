@@ -29,6 +29,13 @@ _SUBCOMMAND_MODULES: dict[str, str] = {
     "shell": "komin_terminal.commands.shell",
 }
 
+_GLOBAL_OPTIONS_WITH_VALUE: tuple[str, ...] = ("--model",)
+_GLOBAL_OPTIONS_WITHOUT_VALUE: tuple[str, ...] = (
+    "--with-output",
+    "--no-spinner",
+    "--debug",
+)
+
 _COMMANDS: dict[str, dict[str, Any]] = {}
 _PENDING_ARGUMENTS: list[tuple[tuple[str, ...], dict[str, Any]]] = []
 
@@ -83,21 +90,31 @@ def _load_command_modules() -> None:
         importlib.import_module(module_name)
 
 
-def _add_global_options(parser: argparse.ArgumentParser, *, with_version: bool) -> None:
+def _add_global_options(
+    parser: argparse.ArgumentParser,
+    *,
+    with_version: bool,
+    with_defaults: bool = True,
+) -> None:
     """Attach the CLI global options to ``parser``.
 
     Args:
         parser: Parser receiving the options.
         with_version: Include the ``--version`` action.
+        with_defaults: Register parent-level defaults. Subparsers pass
+            ``False`` so their defaults do not overwrite global options
+            already parsed before the subcommand.
     """
     if with_version:
         parser.add_argument(
             "--version", action="version", version=f"%(prog)s {__version__}"
         )
+    model_default: str | None = None if with_defaults else argparse.SUPPRESS
+    flag_default: bool | str = False if with_defaults else argparse.SUPPRESS
     parser.add_argument(
         "--model",
         metavar="M",
-        default=None,
+        default=model_default,
         help="指定本次使用的模型（空则沿用 daemon 默认）",
     )
     parser.add_argument(
@@ -106,8 +123,12 @@ def _add_global_options(parser: argparse.ArgumentParser, *, with_version: bool) 
         default=argparse.SUPPRESS,
         help="把最近一次终端录制输出并入问答上下文（仅单次问答）",
     )
-    parser.add_argument("--no-spinner", action="store_true", help="禁用思考中动画")
-    parser.add_argument("--debug", action="store_true", help="启用调试日志")
+    parser.add_argument(
+        "--no-spinner", action="store_true", default=flag_default, help="禁用思考中动画"
+    )
+    parser.add_argument(
+        "--debug", action="store_true", default=flag_default, help="启用调试日志"
+    )
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -126,7 +147,7 @@ def build_parser() -> argparse.ArgumentParser:
     for name in sorted(_COMMANDS):
         spec = _COMMANDS[name]
         common = argparse.ArgumentParser(add_help=False)
-        _add_global_options(common, with_version=False)
+        _add_global_options(common, with_version=False, with_defaults=False)
         child = subparsers.add_parser(name, help=spec["help"], parents=[common])
         for flags, kwargs in spec["arguments"]:
             child.add_argument(*flags, **kwargs)
@@ -151,14 +172,28 @@ def _normalize_command_line(args: list[str]) -> list[str]:
         Normalized arguments: every run without an explicit subcommand is
         rewritten as a ``chat`` invocation. An empty argument list with
         piped stdin also becomes ``chat`` so the piped text can serve as
-        the question (``echo ... | km``).
+        the question (``echo ... | km``). Global options preceding an
+        explicit subcommand are skipped while scanning for that subcommand.
     """
     if not args:
         if _stdin_is_piped():
             return ["chat"]
         return args
-    if args[0] in ("-h", "--help", "--version") or args[0] in _SUBCOMMAND_MODULES:
-        return args
+    index = 0
+    while index < len(args):
+        token = args[index]
+        if token in ("-h", "--help", "--version") or token in _SUBCOMMAND_MODULES:
+            return args
+        if token in _GLOBAL_OPTIONS_WITH_VALUE:
+            index += 2
+            continue
+        if any(token.startswith(f"{option}=") for option in _GLOBAL_OPTIONS_WITH_VALUE):
+            index += 1
+            continue
+        if token in _GLOBAL_OPTIONS_WITHOUT_VALUE:
+            index += 1
+            continue
+        break
     return ["chat", *args]
 
 
