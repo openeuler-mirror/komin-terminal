@@ -5,7 +5,6 @@ from __future__ import annotations
 import threading
 import uuid
 from collections.abc import Callable
-from pathlib import Path
 from typing import Any
 
 from komin_terminal.constants import get_dbus_chat_namespace, get_dbus_object_path_chat
@@ -26,7 +25,6 @@ from komin_terminal.logger import get_logger
 
 _LOGGER = get_logger("komin.dbus.chat")
 
-MAX_ATTACHMENT_BYTES: int = 1024 * 1024
 _SUMMARY_MAX_ROUNDS: int = 20
 _SUMMARY_QUESTION_CHARS: int = 1000
 _SUMMARY_RESPONSE_CHARS: int = 1000
@@ -116,7 +114,9 @@ class ChatInterface:
         Args:
             question: The user's question text.
             chat_id: Chat to attach the exchange to; empty for one-shot.
-            attachments: Paths of text files attached as context.
+            attachments: Ignored, retained for D-Bus ABI compatibility. The
+                CLI reads files under its own credentials and embeds their
+                contents in ``question`` before calling this method.
             model: Optional model override for this call; empty falls back
                 to the chat-pinned model, then the daemon default.
             caller: D-Bus connection name of the caller.
@@ -137,7 +137,7 @@ class ChatInterface:
         answer_id = str(uuid.uuid4())
         thread = threading.Thread(
             target=self._run_stream,
-            args=(answer_id, question, chat, model, list(attachments), user_id, uid),
+            args=(answer_id, question, chat, model, user_id),
             name=f"komin-stream-{answer_id}",
             daemon=True,
         )
@@ -283,9 +283,7 @@ class ChatInterface:
         question: str,
         chat: ChatModel | None,
         model: str,
-        attachments: list[str],
         user_id: uuid.UUID,
-        caller_uid: int,
     ) -> None:
         """Execute the streamed question on a background thread.
 
@@ -294,16 +292,12 @@ class ChatInterface:
             question: The user's question text.
             chat: Resolved chat, or ``None`` for one-shot.
             model: Model to query.
-            attachments: Attachment paths.
             user_id: Owning user.
-            caller_uid: Real Unix UID of the caller, used to confine
-                attachment reads to files the caller owns.
         """
         try:
             executor = self._executor_factory()
-            attachment_texts = self._read_attachments(attachments, caller_uid)
             summary = self._summarize_history(executor, chat, model, user_id)
-            context = self._compose_context(summary, attachment_texts)
+            context = self._compose_context(summary)
             query = ChatQuery(
                 messages=build_messages(question, context=context or None),
                 model=model,
@@ -327,39 +321,6 @@ class ChatInterface:
         finally:
             with self._lock:
                 self._threads.pop(answer_id, None)
-
-    def _read_attachments(self, attachments: list[str], caller_uid: int) -> list[str]:
-        """Read attachment files on the daemon side.
-
-        Args:
-            attachments: Paths transmitted by the client.
-            caller_uid: Real Unix UID of the caller. The daemon runs as
-                root, so an attachment is only read when the caller owns
-                the file; otherwise any local user could attach a
-                root-only file and have it sent to the backend.
-
-        Returns:
-            The file contents decoded as UTF-8 (replacement on errors).
-
-        Raises:
-            AccessDeniedError: When an attachment is not owned by the caller.
-            KominError: When a path is missing, not a regular file or larger
-                than 1 MiB.
-        """
-        texts: list[str] = []
-        for raw in attachments:
-            path = Path(raw)
-            if not path.is_file():
-                raise KominError(f"attachment is not an existing regular file: {raw}")
-            attached = path.stat()
-            if attached.st_uid != caller_uid:
-                raise AccessDeniedError(
-                    f"attachment is not owned by the caller: {raw}"
-                )
-            if attached.st_size > MAX_ATTACHMENT_BYTES:
-                raise KominError(f"attachment exceeds the 1 MiB limit: {raw}")
-            texts.append(path.read_text(encoding="utf-8", errors="replace"))
-        return texts
 
     def _summarize_history(
         self,
@@ -397,22 +358,18 @@ class ChatInterface:
         )
         return executor.ask(summary_query).strip()
 
-    def _compose_context(self, summary: str, attachment_texts: list[str]) -> str:
+    def _compose_context(self, summary: str) -> str:
         """Compose the context block appended to the user message.
 
         Args:
             summary: Conversation history summary (may be empty).
-            attachment_texts: Full attachment contents.
 
         Returns:
-            The combined context, or an empty string when there is none.
+            The context block, or an empty string when there is no summary.
         """
-        parts: list[str] = []
-        if summary:
-            parts.append(f"[对话历史摘要]\n{summary}")
-        if attachment_texts:
-            parts.append("[附件内容]\n" + "\n\n".join(attachment_texts))
-        return "\n\n".join(parts)
+        if not summary:
+            return ""
+        return f"[对话历史摘要]\n{summary}"
 
     def _persist(
         self,
