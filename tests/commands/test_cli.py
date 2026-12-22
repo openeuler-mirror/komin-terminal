@@ -74,6 +74,58 @@ def test_command_tree_parses_into_namespace(
         assert getattr(namespace, key) == value
 
 
+@pytest.mark.parametrize(
+    ("argv", "expected"),
+    [
+        (
+            ["--model", "m9", "history"],
+            {"command": "history", "model": "m9"},
+        ),
+        (
+            ["--debug", "shell", "--show-last"],
+            {"command": "shell", "show_last": True, "debug": True},
+        ),
+        (
+            ["--no-spinner", "history"],
+            {"command": "history", "no_spinner": True},
+        ),
+        (
+            ["--model=m9", "history", "--page", "2"],
+            {"command": "history", "model": "m9", "page": 2},
+        ),
+    ],
+)
+def test_global_options_before_subcommand_route_and_preserve_options(
+    argv: list[str], expected: dict[str, Any]
+) -> None:
+    """Global options before a subcommand keep the subcommand and option values."""
+    namespace = cli_module.build_parser().parse_args(
+        cli_module._normalize_command_line(argv)
+    )
+    for key, value in expected.items():
+        assert getattr(namespace, key) == value
+
+
+def test_model_value_named_like_subcommand_routes_to_chat(
+    cli_main: Any, fake_client: FakeKominClient
+) -> None:
+    """A global option value that matches a subcommand name is not the subcommand."""
+    code = cli_main(["--model", "history", "问题"])
+    assert code == 0
+    call = fake_client.chat.ask_calls[0]
+    assert call["question"] == "问题"
+    assert call["model"] == "history"
+
+
+def test_global_options_before_subcommand_dispatch(
+    cli_main: Any, fake_client: FakeKominClient
+) -> None:
+    """`km --model m9 history` dispatches to history, not chat."""
+    code = cli_main(["--model", "m9", "history"])
+    assert code == 0
+    assert fake_client.history.history_calls == [("", 0, 20)]
+
+
 def test_bare_question_routes_to_chat(
     cli_main: Any, fake_client: FakeKominClient
 ) -> None:
