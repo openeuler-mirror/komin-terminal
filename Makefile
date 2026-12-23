@@ -1,6 +1,6 @@
 PYTHON ?= python3
 
-PKG_NAME := $(shell awk '/^%global srcname/ {print $$3; exit}' packaging/komin-terminal.spec)
+PKG_NAME := $(shell awk '/^Name:/ {print $$2; exit}' packaging/komin-terminal.spec)
 VERSION := $(shell awk '/^Version:/ {print $$2; exit}' packaging/komin-terminal.spec)
 RPMTOPDIR := $(CURDIR)/rpmbuild
 

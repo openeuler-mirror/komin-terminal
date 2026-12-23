@@ -25,6 +25,42 @@ class TestSpecFile:
         assert "%package data" in content
         assert "%package help" in content
 
+    def test_makefile_pkg_name_and_version_match_spec(self) -> None:
+        """Makefile must derive the same package name/version as the spec."""
+        makefile = (REPO_ROOT / "Makefile").read_text()
+        spec = SPEC_PATH.read_text()
+
+        def var_value(variable: str) -> str:
+            pattern = re.compile(
+                r"^"
+                + re.escape(variable)
+                + r"\s*:=\s*\$\(shell\s+awk\s+'/([^/]+)/\s+"
+                r"\{print \$\$(\d+); exit\}'\s+(\S+)\)",
+                re.M,
+            )
+            match = pattern.search(makefile)
+            assert match, f"{variable} must be parsed from the spec file"
+            spec_pattern, field, relative = (
+                match.group(1),
+                int(match.group(2)),
+                match.group(3),
+            )
+            for line in (REPO_ROOT / relative).read_text().splitlines():
+                if re.search(spec_pattern, line):
+                    parts = line.split()
+                    return parts[field - 1] if len(parts) >= field else ""
+            return ""
+
+        name = re.search(r"^Name:\s*(\S+)", spec, re.M)
+        version = re.search(r"^Version:\s*(\S+)", spec, re.M)
+        assert name is not None and version is not None
+        assert var_value("PKG_NAME") == name.group(1)
+        assert var_value("VERSION") == version.group(1)
+        source0 = re.search(r"^Source0:\s*%\{name\}-%\{version\}\.tar\.gz$", spec, re.M)
+        assert source0 is not None
+        assert "--prefix=$(PKG_NAME)-$(VERSION)/" in makefile
+        assert "SOURCES/$(PKG_NAME)-$(VERSION).tar.gz" in makefile
+
     def test_requires_python3(self) -> None:
         content = SPEC_PATH.read_text()
         assert re.search(r"Requires:\s+python3\s*>=\s*3\.11", content)
