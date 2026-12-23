@@ -126,37 +126,24 @@ def test_cross_user_access_denied(chat_interface: ChatInterface, bus: FakeBus) -
     assert chat_interface.list_chats(CALLER_B) == []
 
 
-def test_attachment_content_reaches_context(
+def test_attachment_paths_are_ignored_by_daemon(
     chat_interface: ChatInterface,
     bus: FakeBus,
     executor: FakeQueryExecutor,
     tmp_path: Path,
 ) -> None:
+    """The daemon never opens paths supplied over D-Bus.
+
+    Attachment contents are read by the CLI under the caller's own
+    credentials and embedded in the question text. The server-side
+    ``attachments`` argument is retained only for D-Bus ABI compatibility
+    and must not be used to read files as root.
+    """
     attachment = tmp_path / "note.txt"
     attachment.write_text("attachment body", encoding="utf-8")
     _ask(chat_interface, bus, attachments=[str(attachment)])
     user_message = executor.queries[-1].messages[-1]["content"]
-    assert "attachment body" in user_message
-
-
-def test_oversized_attachment_emits_stream_error(
-    chat_interface: ChatInterface, bus: FakeBus, tmp_path: Path
-) -> None:
-    big = tmp_path / "big.bin"
-    big.write_bytes(b"x" * (1024 * 1024 + 1))
-    answer_id = _ask(chat_interface, bus, attachments=[str(big)])
-    errors = bus.signals("StreamError")
-    assert errors and errors[0][0] == answer_id
-    assert "1 MiB" in errors[0][1]
-
-
-def test_missing_attachment_emits_stream_error(
-    chat_interface: ChatInterface, bus: FakeBus, tmp_path: Path
-) -> None:
-    answer_id = _ask(chat_interface, bus, attachments=[str(tmp_path / "absent.txt")])
-    errors = bus.signals("StreamError")
-    assert errors and errors[0][0] == answer_id
-    assert "not an existing regular file" in errors[0][1]
+    assert "attachment body" not in user_message
 
 
 def test_nonexistent_chat_raises_key_error(chat_interface: ChatInterface) -> None:
